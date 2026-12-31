@@ -265,7 +265,8 @@ function marcasDanos(d, L, N) {
 // 0.14.130: danos (los de juego-danos.js), a la vista: la pata del tren doblada (o plegada, rota) y su carenado caído, la
 // panza raspada, chorreaduras de aceite desde el capó (motor o hélice golpeados), la cola raspada, el borde de ataque
 // abollado, el ala doblada y el parabrisas rajado.
-export function primitivasAvion({ pos, rumbo = 0, cabeceo = 0, alabeo = 0, escala = 1, helice = 0, luces = true, sombra = null, alerones = 0, profundidad = 0, t = 0, palaDoblada = false, danos = null }) {
+// 0.14.132: tren (0..1): dónde está el tren retráctil (1 = abajo, 0 = guardado); las patas giran desde su raíz hacia la panza.
+export function primitivasAvion({ pos, rumbo = 0, cabeceo = 0, alabeo = 0, escala = 1, helice = 0, luces = true, sombra = null, alerones = 0, profundidad = 0, t = 0, palaDoblada = false, danos = null, tren = 1 }) {
   const m = construirAvion(), base = baseAvion(rumbo, cabeceo, alabeo);
   const { F, U, R } = base;
   const L = q => [pos[0] + (F[0] * q[0] + U[0] * q[1] + R[0] * q[2]) * escala, pos[1] + (F[1] * q[0] + U[1] * q[1] + R[1] * q[2]) * escala, pos[2] + (F[2] * q[0] + U[2] * q[1] + R[2] * q[2]) * escala];
@@ -278,6 +279,14 @@ export function primitivasAvion({ pos, rumbo = 0, cabeceo = 0, alabeo = 0, escal
     ocultas.add(`carenado${k}`);
     const a = rad(d.tren >= 2 ? 72 : 16) * -lado, o = m.raizTren[k];
     dobla.push({ idx: m.partes[`tren${k}`], f: v => girarEje(v, o, [1, 0, 0], Math.cos(a), Math.sin(a)) });
+  }
+  // (el tren que sube o baja: cada pata gira, con su rueda y su carenado, de abajo a guardada: una fracción del giro entero)
+  const guardar = Math.max(0, Math.min(1, 1 - tren));
+  if (guardar > 0) for (const k of ['D', 'I', 'N']) {
+    const o = m.raizTren[k], g = m.trenGuardado[k], d0 = unitario(resta(g.rueda, o)), d1 = unitario(resta(g.guardada, o));
+    const eje = unitario(cruz(d0, d1)), ang = Math.acos(Math.max(-1, Math.min(1, d0[0] * d1[0] + d0[1] * d1[1] + d0[2] * d1[2]))) * guardar;
+    const f = v => girarEje(v, o, eje, Math.cos(ang), Math.sin(ang));
+    for (const parte of [`tren${k}`, `carenado${k}`]) if (m.partes[parte]) dobla.push({ idx: m.partes[parte], f });
   }
   const alas = Math.min(1.5, d?.alas ?? 0);
   const deforma = dobla.length || alas ? (v, i) => {

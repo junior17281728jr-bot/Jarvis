@@ -230,9 +230,10 @@ export function construirAvion() {
     caras.push(...marcar(rueda(10.9, 4.15 * lado, 0.72, 0.5), `tren${k}`));
     caras.push(...marcar(carenado(10.85, 4.15 * lado, 1.0, 1.5, 0.42, 0.86, 0.42), `carenado${k}`));
   }
-  caras.push(...tubo(P(3.9, 0, 2.7), P(3.35, 0, 0.75), 0.24 / PIE, 0.24 / PIE, COLORES.pata, PINTURA, 6));
-  caras.push(...rueda(3.3, 0, 0.6, 0.42));
-  caras.push(...carenado(3.3, 0, 0.86, 1.15, 0.3, 0.66, 0.34));
+  // (0.14.132: la rueda de nariz también con su nombre: el tren se guarda)
+  caras.push(...marcar(tubo(P(3.9, 0, 2.7), P(3.35, 0, 0.75), 0.24 / PIE, 0.24 / PIE, COLORES.pata, PINTURA, 6), 'trenN'));
+  caras.push(...marcar(rueda(3.3, 0, 0.6, 0.42), 'trenN'));
+  caras.push(...marcar(carenado(3.3, 0, 0.86, 1.15, 0.3, 0.66, 0.34), 'carenadoN'));
 
   // Las piezas que se mueven: alerones (giran en su bisagra), timón de profundidad y las palas.
   const moviles = [];
@@ -284,7 +285,14 @@ export function construirAvion() {
   cache = Object.freeze({
     caras, moviles, pala, sombra, vertices: fijo.vertices, normales: fijo.normales, partes,
     // (dónde se dobla cada pata: arriba, junto al fuselaje)
-    raizTren: { D: P(10.5, 1.45, 2.75), I: P(10.5, -1.45, 2.75) },
+    raizTren: { D: P(10.5, 1.45, 2.75), I: P(10.5, -1.45, 2.75), N: P(3.9, 0, 2.7) },
+    // 0.14.132: el tren guardado: cada pata gira desde su raíz (de la rueda abajo a la rueda guardada en la panza, hacia atrás:
+    // las principales también hacia adentro, como en un entrenador con tren retráctil).
+    trenGuardado: {
+      D: { rueda: P(10.9, 4.15, 0.72), guardada: P(13.8, 0.9, 3.3) },
+      I: { rueda: P(10.9, -4.15, 0.72), guardada: P(13.8, -0.9, 3.3) },
+      N: { rueda: P(3.3, 0, 0.6), guardada: P(6.0, 0, 3.2) },
+    },
     nariz: P(HELICE.fs, 0, HELICE.wl), radioHelice: 3.1 / PIE,
     luces: { izquierda: P(fsP + 0.6, -(ALA.puntaBl + 0.5), yTip), derecha: P(fsP + 0.6, ALA.puntaBl + 0.5, yTip), cola: P(27.25, 0, 5.0), baliza: P(25.3, 0, COLA.vTope + 0.12) },
     yAla: z => (wlAla(Math.abs(z) * PIE) - WL0) / PIE,

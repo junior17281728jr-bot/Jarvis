@@ -10,7 +10,8 @@ import { PALETAS } from './clase/e3d-base.js';
 import { dibujarCabina, dibujarLadoCabina, dibujarRelojesAfuera, dibujarGrieta, geometriaCabina, FLAPS_GRADOS, flapsAGrados } from './clase/cabina.js';
 import { primitivasCabina3d, relojesCabina3d, baseCabina, CABINA3D, OJO_Z } from './clase/cabina3d.js';
 import { activarToques, bloquearZoom } from './clase/juego-tactil.js';
-import { crearAvion, pasoVuelo, juzgarToque, juzgarAmarizaje, lecturas, consejo, indicar, PISTA, PISTA_B, VUELO, LAGO, enAgua, LIMITES } from './clase/vuelo-modelo.js';
+import { crearAvion, pasoVuelo, juzgarToque, juzgarAmarizaje, lecturas, consejo, indicar, PISTA, PISTA_B, VUELO, LAGO, enAgua, LIMITES, TREN, trenAbajo } from './clase/vuelo-modelo.js';
+import { AUTOPILOTO, conectarAutopiloto, pasoAutopiloto, noConecta } from './clase/juego-autopiloto.js';
 import { construirMundo, avionPropio, posicionAvion, alturaSuelo, luzAterrizaje, nubesConLuz, ESCALA_AVION, ALTO_RUEDAS } from './clase/juego-mundo.js';
 import { sombraAvion, luzDeSombra, alturaSobreSuelo } from './clase/juego-suelo.js';
 import { clasificarImpacto, listaDanos, danoAve, desgastePaso, DANOS, AVES, PARTES_AVE, LIMITES_VEL } from './clase/juego-danos.js';
@@ -282,6 +283,15 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
   const bLimites2 = boton('juego-limites2 juego-luz', t('juego.limites'), () => ponerLimites(!limitesOn), { 'aria-pressed': 'false' });
   const bLimitesMenu = boton('juego-limites-menu juego-luz', t('juego.limites'), () => ponerLimites(!limitesOn), { 'aria-pressed': 'false' });
   const bFlaps = boton('juego-flaps', t('juego.flaps'), () => ponerFlaps(siguienteFlaps(mandos.flaps)), { 'aria-pressed': 'false' });
+  // 0.14.132 (pedido del dueño: «pon piloto automático… y el tren debe ser físico… seleccionar a un botón»): «AP» (sostiene la
+  // velocidad, la altitud y el rumbo de cuando se conecta; la luz verde y lo que sostiene, debajo) y «TREN» (sube y baja en unos
+  // segundos: la luz verde, abajo y trabado; ámbar, en camino; apagada, guardado; roja, la bocina). En el teléfono, en su grupo
+  // sobre los atajos; en la PC, en la fila de arriba (Z y G con el teclado). Y «Reiniciar» (↺), siempre arriba.
+  const botonAP = clase => { const lectura = el('span', { class: 'juego-ap-lectura', texto: t('juego.ap.apagado') }); const b = boton(`juego-ap ${clase} juego-luz`, [el('span', { class: 'juego-ap-nombre', texto: t('juego.ap.corto') }), lectura], () => cambiarAutopiloto(), { 'aria-pressed': 'false', 'aria-label': t('juego.ap') }); b.lectura = lectura; return b; };
+  const botonTren = clase => { const lectura = el('span', { class: 'juego-tren-lectura', texto: t('juego.tren.abajo') }); const b = boton(`juego-tren ${clase} juego-luz`, [el('span', { class: 'juego-tren-nombre', texto: t('juego.tren.corto') }), lectura], () => cambiarTren(), { 'aria-pressed': 'true', 'aria-label': t('juego.tren') }); b.lectura = lectura; return b; };
+  const bAP = botonAP('juego-ap1'), bAP2 = botonAP('juego-ap2'), bTren = botonTren('juego-tren1'), bTren2 = botonTren('juego-tren2');
+  const sistemas = el('div', { class: 'juego-sistemas', role: 'group', 'aria-label': t('juego.sistemas') }, bAP, bTren);
+  const bReiniciar = boton('juego-reiniciar', [el('span', { 'aria-hidden': 'true', texto: '↺' }), el('span', { class: 'juego-reiniciar-texto', texto: t('juego.reiniciar') })], () => pedirReinicio(), { 'aria-label': t('juego.reiniciar') });
   const bPausa = boton('juego-pausa', '', () => pausar(!pausado), { 'aria-pressed': 'false', 'aria-label': t('juego.pausa') });
   const bAyuda = boton('juego-ayuda-boton', '?', () => abrirAyuda(), { 'aria-label': t('juego.ayuda.abrir') });
   const botonesHora = HORAS.map(id => boton('juego-hora-opcion juego-luz', t(`juego.hora.${id}`), () => ponerHora(id), { 'data-hora': id, 'aria-pressed': 'false' }));
@@ -352,7 +362,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
   // 0.14.118: «Componentes ⇧»: la pestaña abajo al centro abre el cajón (los interruptores con su luz).
   const bMotor = boton('juego-motor-boton juego-componentes', [icono('motor', 'icono'), el('span', { class: 'juego-motor-boton-texto', texto: t('juego.componentes') }), el('span', { class: 'juego-flecha', 'aria-hidden': 'true', texto: '⇧' })], () => abrirMotor(panelMotor.hidden), { 'aria-expanded': 'false', 'aria-label': t('juego.componentes') });
   const barra = el('div', { class: 'juego-barra' }, el('div', { class: 'juego-barra-izq' }, salir, bVista, bCentrar, marcador),
-    el('div', { class: 'juego-barra-botones' }, bFlaps, bAsistente, bLimites2, bPausa, bMas, bAyuda));
+    el('div', { class: 'juego-barra-botones' }, bFlaps, bTren2, bAP2, bAsistente, bLimites2, bReiniciar, bPausa, bMas, bAyuda));
   // La oferta («¿la tomas?») y el aviso (la respuesta, la falla, la radio): abajo de la escena, sin tapar la cabina entera.
   const oferta = el('section', { class: 'juego-oferta', hidden: true, role: 'alertdialog', 'aria-labelledby': 'juego-oferta-titulo' });
   const aviso = el('section', { class: 'juego-aviso', hidden: true, role: 'status', 'aria-live': 'polite' });
@@ -407,6 +417,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
         el('div', { class: 'juego-flaps-caja', role: 'group', 'aria-label': t('juego.flaps.nombre') }, el('span', { class: 'juego-mando-nombre', texto: t('juego.flaps.nombre') }), el('div', { class: 'juego-flaps-riel' }, muescas))),
       el('div', { class: 'juego-frenos' }, bFreno, bFrenoMano)),
     el('div', { class: 'juego-panel juego-panel-der' },
+      sistemas,
       el('div', { class: 'juego-atajos', role: 'group', 'aria-label': t('juego.atajos') }, bAsistente2, bLimites, bMapa),
       el('div', { class: 'juego-yugo-marco' },
         el('div', { class: 'juego-yugo-caja' }, el('span', { class: 'juego-mando-nombre', texto: t('juego.yugo') }), yugo),
@@ -422,7 +433,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
         el('figure', { class: 'juego-mini' }, el('span', { class: 'juego-mini-potencia' }, el('span', { class: 'juego-mini-manija' })), el('figcaption', { texto: t('juego.ayuda.mini_potencia') })),
         el('figure', { class: 'juego-mini' }, el('span', { class: 'juego-mini-yugo' }, el('span', { class: 'juego-mini-perilla' })), el('figcaption', { texto: t('juego.ayuda.mini_yugo') }))) : null,
       el('ul', { class: 'juego-teclas' },
-        (tactil ? ['yugo', 'tirar', 'potencia_tactil', 'flaps_tactil', 'freno_tactil', 'vista_tactil', 'camara_tactil'] : ['flechas', 'tirar_teclas', 'potencia_teclas', 'flaps_teclas', 'freno_teclas', 'vista_teclas', 'camara_teclas', 'pausa_teclas'])
+        (tactil ? ['yugo', 'tirar', 'potencia_tactil', 'flaps_tactil', 'tren_tactil', 'ap_tactil', 'freno_tactil', 'vista_tactil', 'camara_tactil'] : ['flechas', 'tirar_teclas', 'potencia_teclas', 'flaps_teclas', 'tren_teclas', 'ap_teclas', 'freno_teclas', 'vista_teclas', 'camara_teclas', 'pausa_teclas'])
           .map(k => { const [tecla, que] = t(`juego.ayuda.${k}`).split(' — '); return el('li', {}, el('kbd', { texto: tecla }), el('span', { texto: que ?? '' })); })),
       el('p', { class: 'juego-nota', texto: t('juego.ayuda.asistente') }),
       el('p', { class: 'juego-nota', texto: t('juego.ayuda.limites') }),
@@ -456,7 +467,9 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
 
   // ---- el estado ----
   let avion = inicioDe(modo);
-  const mandos = { cabeceo: 0, alabeo: 0, potencia: avion.potencia, flaps: avion.flaps, freno: 0, frenoMano: false };
+  const mandos = { cabeceo: 0, alabeo: 0, potencia: avion.potencia, flaps: avion.flaps, freno: 0, frenoMano: false, tren: true };
+  // 0.14.132: el piloto automático (null: desconectado; si no, lo que sostiene: juego-autopiloto.js) y la bocina del tren.
+  let autop = null, bocinaTren = -99;
   // 0.14.118: el viento elegido a mano (null: el del tiempo), el mapa a la vista (en el teléfono se abre con «Mapa»), la
   // turbulencia de ahora (0..1) y lo recorrido.
   let vientoManual = null, verMapa = !tactil, turbLeve = 0, recorridoNm = 0;
@@ -533,6 +546,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
   // La cabina acomoda sus relojes en lo que queda libre (el tablero sigue detrás de los mandos) y los paneles de vidrio
   // (datos, «Componentes») se ponen por encima.
   let reserva = { izq: 0, der: 0, abajo: 0 };
+  let sistemasAncho = -1;
   function medirReserva(base0) {
     let r = { izq: 0, der: 0, abajo: 0 };
     if (tactil) {
@@ -546,6 +560,9 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
       r = { izq: Math.round(r.izq), der: Math.round(r.der), abajo: Math.round(r.abajo) };
     }
     void base0;
+    // (0.14.132: de lado, AP y TREN van a la izquierda del panel de información: los avisos y la tarjeta de abajo les dejan su lugar)
+    const anchoSis = tactil && horizontal() && sistemas.getClientRects().length ? Math.round(sistemas.getBoundingClientRect().width) : 0;
+    if (anchoSis !== sistemasAncho) { sistemasAncho = anchoSis; raiz.style.setProperty('--sistemas-ancho', `${anchoSis}px`); }
     if (r.izq !== reserva.izq || r.der !== reserva.der || r.abajo !== reserva.abajo) {
       reserva = r;
       raiz.style.setProperty('--reserva-abajo', `${r.abajo}px`); raiz.style.setProperty('--reserva-izq', `${r.izq}px`); raiz.style.setProperty('--reserva-der', `${r.der}px`);
@@ -810,9 +827,16 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     const k = mandosDeTeclas(apretadas, mandos, dt);
     mandos.cabeceo = k.cabeceo; mandos.alabeo = k.alabeo;
     if (apretadas.size && [...apretadas].some(x => TECLAS[x]?.[0] === 'potencia')) mandos.potencia = k.potencia;
-    let m = { ...mandosAhora(), potencia: mandos.potencia, flaps: mandos.flaps, freno: mandos.freno || mandos.frenoMano ? 1 : 0 };
+    if (autop && apretadas.size && [...apretadas].some(x => TECLAS[x]?.[0] === 'potencia')) desconectarAP('potencia');
+    let m = { ...mandosAhora(), potencia: mandos.potencia, flaps: mandos.flaps, freno: mandos.freno || mandos.frenoMano ? 1 : 0, tren: mandos.tren };
     if (guiado) m = mandosGuiados();
     if (sostener) m = { ...piloto(avion, sostener), flaps: mandos.flaps };
+    // 0.14.132: el piloto automático: la potencia (la palanca se mueve sola), la compensación y el alabeo, por el mismo modelo.
+    if (autop && !guiado && !sostener && !mc) {
+      const r = pasoAutopiloto(autop, avion, dt, mandosAhora());
+      if (r.corte) desconectarAP(r.corte);
+      else { autop = r.ap; avion = { ...avion, trim: r.trim }; mandos.potencia = r.mandos.potencia; m = { ...m, ...r.mandos }; }
+    }
     // En una mini-clase «quieta» el avión propio no se mueve (para mirar); el reloj sigue (el faro, las luces) y, en la
     // acción, el otro avión sigue su camino (en el derecho de paso, el propio vira a la derecha).
     if (mc?.congelar) {
@@ -841,7 +865,9 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     const antes = avion;
     // (0.14.127: los límites de maniobra van aparte del Asistente: en Vuelo libre, los elige el alumno; en las mini-clases y
     // con el piloto automático, como antes)
-    avion = pasoVuelo(avion, m, dt, { asistente: asistente || Boolean(sostener), limites: mc || guiado || sostener ? asistente || Boolean(sostener) : limitesOn, ambiente: amb });
+    // (0.14.132: con el piloto automático, sin los topes de maniobra: él mismo vira suave y no deja que se nivele solo)
+    avion = pasoVuelo(avion, m, dt, { asistente: asistente || Boolean(sostener), limites: mc || guiado || sostener ? asistente || Boolean(sostener) : limitesOn && !autop, ambiente: amb });
+    trenPaso(antes);
     recorridoNm += ((avion.velSuelo ?? 0) * dt) / 3600;
     if (limitesPaso(dt)) return;
     pajarosPaso(dt);
@@ -907,7 +933,8 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     const r1 = v => String(Math.round(v * 10) / 10);
     const d = { kt: r1(L.kt), ft: r1(L.ft), vs: String(Math.round(L.vs)), rumbo: r1(L.rumbo), cabeceo: r1(L.cabeceo), alabeo: r1(L.alabeo), x: String(Math.round(avion.x * 1000) / 1000), z: String(Math.round(avion.z * 1000) / 1000),
       'en-agua': enAgua(avion.x, avion.z) ? '1' : '0', flotando: avion.agua ? '1' : '0', 'en-suelo': avion.enSuelo ? '1' : '0', motor: (avion.pist?.enMarcha ?? avion.combustible > 0) ? '1' : '0',
-      combustible: String(Math.round(avion.combustible * 1000) / 1000), potencia: r1(mandos.potencia * 100), flaps: String(mandos.flaps), asistente: asistente ? '1' : '0', choque: avion.choque ? '1' : '0', pausado: pausado ? '1' : '0' };
+      combustible: String(Math.round(avion.combustible * 1000) / 1000), potencia: r1(mandos.potencia * 100), flaps: String(mandos.flaps), asistente: asistente ? '1' : '0', choque: avion.choque ? '1' : '0', pausado: pausado ? '1' : '0',
+      ap: autop ? '1' : '0', tren: String(Math.round((avion.trenPos ?? 1) * 100) / 100), 'tren-mando': mandos.tren ? 'abajo' : 'arriba', trim: r1(avion.trim ?? 0) };
     for (const [k, v] of Object.entries(d)) if (raiz.getAttribute(`data-vuelo-${k}`) !== v) raiz.setAttribute(`data-vuelo-${k}`, v);
   }
   const bucle = crearBucle(raiz, dt => {
@@ -929,7 +956,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     if (conSonido) sonido.actualizar({ rpm: avion.rpm, enMarcha: avion.pist?.enMarcha ?? true, kt: avion.kt, aviso: avion.aviso && !avion.enSuelo,
       aspereza: Math.max(avion.rugido ?? 0, avion.pist?.aspereza ?? 0), girando: avion.pist?.girando, turbulencia: cond.turbulencia + (tiempo < rafagaHasta ? 0.5 : 0), lluvia: cond.lluvia });
     relojHud += dt;
-    if (relojHud > 0.2) { relojHud = 0; pintarTextos(); dibujarMapa(); pintarMotor(); pintarRunup(); pintarInfo(); pintarDanos(); medirTecho(); envejecerConsejo(); colocarComponentes(); if (!menuMas.hidden) pintarViento(); }
+    if (relojHud > 0.2) { relojHud = 0; if (autop) pintarPotencia(); pintarTextos(); dibujarMapa(); pintarMotor(); pintarRunup(); pintarInfo(); pintarDanos(); medirTecho(); envejecerConsejo(); colocarComponentes(); if (!menuMas.hidden) pintarViento(); }
     if (t0) { cuadros++; if (dt > 1 / 24) lentos++; if (cuadros >= 60) { if (lentos > 35 && calidad > 0.7) calidad = Math.max(0.7, calidad - 0.15); cuadros = 0; lentos = 0; } }
   });
 
@@ -1627,6 +1654,9 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     resultado.hidden = true; pintarBotones(); pintarPotencia(); pausar(false);
     ajuste = 29.92; ajusteDicho = null; relampago = 0; proximoRayo = 0; zonaAvisada = null; dentroAvisado = false; listaModo = 'arranque'; motorAndaba = true;
     guiaArranque = false; abrirMotor(false);
+    // (0.14.132: el piloto automático desconectado y el tren abajo; en la práctica del motor, el panel abierto otra vez)
+    autop = null; mandos.tren = true; bocinaTren = -99; pintarBotones();
+    if (m === 'motor') { runup = {}; guiaArranque = runupGuiado; asistente = false; abrirMotor(true); pintarBotones(); pintarRunup(); }
   }
 
   // ---- botones ----
@@ -1642,6 +1672,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     bFlaps.setAttribute('aria-pressed', String(g > 0)); bFlaps.textContent = g ? t('juego.flaps.grados', { g }) : t('juego.flaps');
     for (const b of muescas) b.setAttribute('aria-pressed', String(Math.abs(Number(b.dataset.f) - mandos.flaps) < 0.01));
     bFrenoMano.setAttribute('aria-pressed', String(Boolean(mandos.frenoMano)));
+    pintarSistemas();
     bVuelve.setAttribute('aria-pressed', String(orbitaVuelve));
     bAgl.setAttribute('aria-pressed', String(aglVisible()));
     b3d.setAttribute('aria-pressed', String(cabina3dOn));
@@ -1692,7 +1723,72 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     if (vientoAhora.textContent !== s) vientoAhora.textContent = s;
     for (const b of botonesTiempo) b.setAttribute('aria-pressed', String(b.dataset.tiempo === tiempoMet));
   }
+  // ---- 0.14.132: el piloto automático, el tren y «Reiniciar» ----
+  function cambiarAutopiloto() {
+    if (autop) { autop = null; tostada('AP', t('juego.ap.apagado_aviso'), 'info'); pintarBotones(); return; }
+    if (guiado || mc || modoActual === 'motor') { tostada('AP', t('juego.ap.no.modo'), 'info'); return; }
+    const no = noConecta(avion);
+    if (no) { sonido.evento('pitido'); tostada('AP', t(`juego.ap.no.${no}`), 'mal', { titulo: t('juego.ap'), partes: [t(`juego.ap.no.${no}`), t('juego.ap.que'), t('juego.fuente', { f: AUTOPILOTO.fuente })] }); return; }
+    autop = conectarAutopiloto(avion); mandos.potencia = avion.potencia; pintarPotencia();
+    tostada('AP', t('juego.ap.conectado', textosAP()), 'info', { titulo: t('juego.ap'), partes: [t('juego.ap.que'), t('juego.fuente', { f: AUTOPILOTO.fuente })] });
+    pintarBotones();
+  }
+  const textosAP = () => ({ kt: autop?.kt ?? 0, ft: (autop?.ft ?? 0).toLocaleString('en-US'), rumbo: String(autop?.rumbo ?? 360).padStart(3, '0') });
+  // (se desconecta solo: con su aviso en la esquina, el pitido del piloto automático y lo que hace un piloto)
+  function desconectarAP(motivo) {
+    if (!autop) return;
+    autop = null; sonido.evento('pitido');
+    tostada('AP', t(`juego.ap.corte.${motivo}`), 'mal', { titulo: t('juego.ap.desconectado'), partes: [t(`juego.ap.corte.${motivo}.que`), t('juego.fuente', { f: AUTOPILOTO.fuente })] });
+    pintarBotones(); pintarPotencia();
+  }
+  function cambiarTren() {
+    // (con peso sobre las ruedas, el interruptor de la pata no deja subirlo; apoyado en la panza, no baja)
+    if (avion.enSuelo) {
+      const k = mandos.tren ? 'no_sube' : 'no_baja';
+      sonido.evento('pitido'); tostada('⚠', t(`juego.tren.${k}`), 'info', { titulo: t(`juego.tren.${k}`), partes: [t(`juego.tren.${k}.que`), t('juego.fuente', { f: TREN.fuente })] });
+      return;
+    }
+    mandos.tren = !mandos.tren; pintarBotones();
+  }
+  // El tren en cada paso: la bocina (con su aviso, una vez cada tanto, y el pitido mientras suene) y el botón (en camino).
+  function trenPaso(antes) {
+    if (avion.avisoTren) {
+      if (!antes.avisoTren && tiempo - bocinaTren > 10) tostada('🔔', t('juego.tren.bocina_corto'), 'mal', { titulo: t('juego.tren.bocina'), partes: [t('juego.tren.bocina.que'), t('juego.fuente', { f: TREN.fuente })] });
+      if (tiempo - bocinaTren > 1.5) { bocinaTren = tiempo; sonido.evento('pitido'); }
+    }
+    if ((antes.trenPos ?? 1) !== (avion.trenPos ?? 1) || antes.avisoTren !== avion.avisoTren) pintarSistemas();
+  }
+  function pintarSistemas() {
+    const tp = avion.trenPos ?? 1, abajo = trenAbajo(avion), arriba = tp <= 0.001;
+    const estado = abajo ? 'abajo' : arriba ? 'arriba' : mandos.tren ? 'bajando' : 'subiendo';
+    for (const b of [bTren, bTren2]) {
+      if (b.dataset.estado !== estado) { b.dataset.estado = estado; b.lectura.textContent = t(`juego.tren.${estado}`); }
+      b.setAttribute('aria-pressed', String(abajo));
+      b.setAttribute('aria-label', `${t('juego.tren')}: ${t(`juego.tren.${estado}`)}`);
+      b.toggleAttribute('data-alerta', Boolean(avion.avisoTren));
+    }
+    const s = autop ? t('juego.ap.lectura', textosAP()) : t('juego.ap.apagado');
+    for (const b of [bAP, bAP2]) {
+      if (b.lectura.textContent !== s) b.lectura.textContent = s;
+      b.setAttribute('aria-pressed', String(Boolean(autop)));
+      b.setAttribute('aria-label', autop ? `${t('juego.ap')}: ${s}` : t('juego.ap'));
+    }
+    raiz.setAttribute('data-ap', autop ? '1' : '0');
+  }
+  // «Reiniciar»: en cualquier momento (también en pausa o con el resultado), con un «¿seguro?» para no perder el vuelo sin querer.
+  function pedirReinicio() {
+    mostrarAviso({ tono: 'info', titulo: t('juego.reiniciar.pregunta'), partes: [t('juego.reiniciar.que')], botones: [['juego.reiniciar.si', () => { aviso.hidden = true; reiniciarAhora(); }]] });
+  }
+  function reiniciarAhora() {
+    pregunta.hidden = true; explicacion.hidden = true; abierta = false; flujo = null;
+    if (!ayuda.hidden) cerrarAyuda();
+    abrirMenu(false);
+    if (mc) { autop = null; mandos.tren = true; repetirPasoClase(); avion = { ...avion, trenPos: 1, trenMando: true }; pintarBotones(); return; }
+    reiniciar(modoActual);
+  }
   function moverTrim(dir) {
+    // (0.14.132: mover la compensación a mano desconecta el piloto automático, como en el avión de verdad)
+    if (autop) desconectarAP('trim');
     // (▲ = nariz abajo, ▼ = nariz arriba, como la rueda de verdad: hacia atrás sube la nariz)
     avion = { ...avion, trim: Math.max(-3, Math.min(13, (avion.trim ?? 4) + dir * 0.6)) };
     pintarTrim();
@@ -1777,6 +1873,8 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     else if (e.code === 'KeyB') { mandos.freno = 1; bFreno.setAttribute('aria-pressed', 'true'); }
     else if (e.code === 'KeyC') cambiarVista();
     else if (e.code === 'KeyP') pausar(!pausado);
+    else if (e.code === 'KeyZ') cambiarAutopiloto(); // (0.14.132: Z, el piloto automático; G, el tren)
+    else if (e.code === 'KeyG') cambiarTren();
     else if (e.code === 'KeyE') abrirMotor(panelMotor.hidden);
     else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { mezclaTocada = Date.now(); ponerPist({ mezcla: Math.max(0, Math.min(1, Math.round((pist().mezcla + (e.code === 'BracketLeft' ? -0.02 : 0.02)) * 100) / 100)) }); }
     else if (e.key === '?' || e.code === 'KeyH') abrirAyuda();
@@ -1895,7 +1993,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     pintarPotencia();
   };
   let enPotencia = false;
-  potencia.addEventListener('pointerdown', e => { enPotencia = true; try { potencia.setPointerCapture(e.pointerId); } catch { /* sin captura */ } ponerPotencia(e); e.preventDefault(); });
+  potencia.addEventListener('pointerdown', e => { if (autop) desconectarAP('potencia'); enPotencia = true; try { potencia.setPointerCapture(e.pointerId); } catch { /* sin captura */ } ponerPotencia(e); e.preventDefault(); });
   potencia.addEventListener('pointermove', e => { if (enPotencia) ponerPotencia(e); });
   potencia.addEventListener('pointerup', () => { enPotencia = false; });
   potencia.addEventListener('pointercancel', () => { enPotencia = false; });
@@ -1904,6 +2002,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     const paso1 = e.code === 'ArrowUp' || e.code === 'PageUp' ? 0.1 : e.code === 'ArrowDown' || e.code === 'PageDown' ? -0.1 : e.code === 'Home' ? -1 : e.code === 'End' ? 1 : 0;
     if (!paso1) return;
     e.preventDefault(); e.stopPropagation();
+    if (autop) desconectarAP('potencia');
     mandos.potencia = Math.max(0, Math.min(1, mandos.potencia + paso1)); pintarPotencia();
   });
   // El dedo sobre el juego no hace zoom ni mueve la página.
@@ -1979,7 +2078,7 @@ export function montarVuelo(h, { modo = 'libre', clase = null } = {}) {
     get guiado() { return guiado; }, get puntaje() { return puntaje; }, get pool() { return pool; }, get flujo() { return flujo; }, get faseClase() { return faseClase; }, responderClase,
     get trafico() { return trafico; }, ponerMandos(m) { Object.assign(mandos, m); pintarPotencia(); }, verMapa(lejos) { mapaLejos = Boolean(lejos); pintarMapas(); dibujarMapa(); },
     fijar(estado = {}) { avion = { ...avion, ...estado }; cond = condiciones(tiempoMet, avion.x, avion.z, avion.ft); indicado = null; pintarMotor(); if (estado.vista && estado.vista !== vista) cambiarVista(); if (estado.potencia != null) { mandos.potencia = estado.potencia; pintarPotencia(); } pintarTextos(); dibujar(); dibujarMapa(); },
-    terminarVuelo,
+    terminarVuelo, cambiarAutopiloto, cambiarTren, pedirReinicio, reiniciarAhora, get autopiloto() { return autop; }, get mandosTren() { return mandos.tren; },
     get avion() { return avion; }, get tiempoMet() { return tiempoMet; }, get cond() { return cond; }, get sonido() { return sonido; }, get ajuste() { return ajuste; },
   };
   raiz.juego = control;

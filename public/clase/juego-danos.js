@@ -55,6 +55,8 @@ export function listaDanos(d) {
   if (d.alas > 0) out.push('alas');
   if (d.motorDesgaste >= 0.25) out.push('motor_aceite');
   if (d.borde || d.alas > 0) out.push('fuga');
+  // (0.14.132: la panza raspada de un aterrizaje sin tren; con el tren roto ya está dicho en «tren_roto»)
+  if (d.panza && !(d.tren >= 2)) out.push('panza');
   return out;
 }
 const juntar = (a, b) => {
@@ -70,6 +72,16 @@ export function clasificarImpacto(toque, antes = null) {
   const fpm = Math.max(0, -(toque.vs ?? 0)), banco = Math.abs(toque.alabeo ?? 0), lado = (toque.alabeo ?? 0) > 0 ? 1 : -1, nariz = toque.cabeceo ?? 0, kt = toque.kt ?? 0;
   const fatal = fpm > DANOS.fatalFpm || banco > DANOS.alabeoFatalGrados || (nariz < DANOS.narizFatalGrados && fpm > 600);
   const nuevo = {};
+  // 0.14.132: con el tren arriba (o sin trabar) no hay ruedas: toca la panza y la hélice golpea el suelo (las puntas quedan
+  // por debajo de la panza); ni el tren ni las gomas se dañan (están guardados). Lo demás (las puntas del ala, la cola, el
+  // choque imposible de sobrevivir), igual.
+  if (toque.sinTren) {
+    nuevo.panza = 1; nuevo.helice = fpm > DANOS.trenRotoFpm ? 1 : 0.5;
+    if (banco > DANOS.alabeoPuntaGrados) nuevo.puntaAla = lado;
+    if (nariz > DANOS.colaGrados) { nuevo.cola = 1; nuevo.elevador = fpm > DANOS.trenDobladoFpm ? 0.5 : 0.25; }
+    const danos = juntar(d0, nuevo), antesL = new Set(listaDanos(d0));
+    return { fatal, nuevos: listaDanos(danos).filter(x => !antesL.has(x)), danos };
+  }
   if (fpm > DANOS.trenRotoFpm) { nuevo.tren = 2; nuevo.trenLado = banco > 2 ? lado : 1; nuevo.panza = 1; } else if (fpm > DANOS.trenDobladoFpm) { nuevo.tren = 1; nuevo.trenLado = banco > 2 ? lado : 1; }
   // (0.14.127: la hélice golpeada sigue andando, áspera; solo un golpe fuerte de nariz la para)
   if (nariz < DANOS.heliceGrados && fpm > DANOS.heliceFpm) nuevo.helice = fpm > DANOS.trenRotoFpm ? 1 : 0.5;

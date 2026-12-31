@@ -91,6 +91,16 @@ export const ALA_CAE = 30;
 export const VELETA = 0.12;
 // 0.14.131: el pasto frena más que el asfalto (kt/s, con todo el peso sobre las ruedas; con el ala sosteniendo, menos).
 export const SUELO = Object.freeze({ pastoKtS: 1.5 });
+// 0.14.132 (pedido del dueño: «el tren debe ser físico… que lo pueda subir»): el tren retráctil, como en un entrenador con tren
+// que se guarda (tipo Cessna 172RG). Sube en unos 6 s y baja en unos 5 s (números del modelo). Abajo, frena el aire: la
+// resistencia parásita del avión (ARRASTRE.parasito) ya trae el tren afuera y, guardado, baja una cuarta parte (unos 10 kt más
+// de crucero). Con peso sobre las ruedas, el interruptor de la pata (squat switch) no deja subirlo (AFH cap. 13). Sin el tren
+// abajo y trabado, tocar el suelo es aterrizar de panza: la panza se raspa, la hélice golpea el suelo, el avión se apoya en la
+// panza (unos 2.3 ft más abajo) y se arrastra con mucha fricción (el mismo roce con el peso que carga el suelo de la 0.14.131).
+// La bocina del tren (AFH cap. 13): suena con el tren arriba y la potencia casi en ralentí, o con flaps de 20° o más.
+export const TREN = Object.freeze({ subirS: 6, bajarS: 5, arrastre: 0.0045, hundidoFt: 2.3, frenoPanzaKtS: 5, avisoPotencia: 0.2, avisoFlaps: 1, fuente: 'AFH cap. 13' });
+// ¿El tren está abajo y trabado?
+export const trenAbajo = a => (a?.trenPos ?? 1) >= 0.98;
 
 // Coeficiente de sustentación relativo (1 = el máximo) para un ángulo de ataque; pasada la pérdida, cae.
 // (0.14.118: flaps de 0 a 1.5: 10° = 0.5, 20° = 1 (como antes), 30° = 1.5; el máximo sube hasta los 20° y después casi
@@ -181,6 +191,9 @@ export function crearAvion({ x = 0, z = -1.85, ft = 0, rumbo = 360, kt = 0, pote
     motor: 1, // 1 = sano; menos = pierde potencia (una falla)
     rugido: 0, // 0..1: el motor «falla» (las RPM suben y bajan)
     perdida: false, aviso: false, toque: null, choque: false, velSuelo: kt, agua: false,
+    // 0.14.132: el tren (trenMando: la palanca, abajo = true; trenPos: dónde está, 1 = abajo y trabado, 0 = guardado). Siempre
+    // empieza abajo (en tierra y en los comienzos en el aire: la final y el vuelo con preguntas, que aterrizan).
+    trenMando: true, trenPos: 1, avisoTren: false,
   };
 }
 
@@ -236,17 +249,25 @@ function subpaso(a, m, dt, amb, asistente, limites = asistente) {
   if (ef.desgasteS && anda && (a.danos.motorDesgaste ?? 0) < 1) n.danos = { ...a.danos, motorDesgaste: Math.min(1, (a.danos.motorDesgaste ?? 0) + (dt / ef.desgasteS) * (0.3 + 0.7 * n.potencia)) };
   const gasto = n.danos?.motorDesgaste ?? 0;
   if (gasto > 0) { n.aceitePsi = Math.min(n.aceitePsi, VUELO.aceitePsiNormal * (1 - 0.85 * gasto)); n.aceiteTemp = Math.max(n.aceiteTemp ?? VUELO.aceiteTempNormal, VUELO.aceiteTempNormal + 75 * gasto); }
+  // ---- el tren (0.14.132) ----
+  // (m.tren: true abajo, false arriba; sin decir, la palanca queda donde estaba. Con peso sobre las ruedas no se mueve: ni sube
+  // en tierra ni baja apoyado en la panza)
+  n.trenMando = m.tren == null ? (a.trenMando ?? true) : Boolean(m.tren);
+  const trenPos0 = a.trenPos ?? 1;
+  n.trenPos = a.enSuelo ? trenPos0 : hacia(trenPos0, n.trenMando ? 1 : 0, dt / (n.trenMando ? TREN.bajarS : TREN.subirS));
+  const panza = a.enSuelo && !trenAbajo(a);
   // ---- los mandos ----
   // (0.14.127: los mandos dañados responden menos)
   const pideAlabeo = lim(m.alabeo ?? 0, -1, 1) * (n.enSuelo ? 1 : ef.autAlabeo), pideCabeceo = lim(m.cabeceo ?? 0, -1, 1) * ef.autCabeceo;
   if (n.enSuelo) {
     // En el suelo: el alabeo es la dirección (pedales y rueda de nariz); la nariz se levanta con velocidad.
     // (0.14.123: con el tren roto, quedado inclinado hacia ese lado)
-    n.alabeo = hacia(a.alabeo, ef.inclinacion, 30 * dt);
-    n.hundido = hacia(a.hundido ?? 0, ef.hundido, 4 * dt); // (0.14.127: con el tren roto, apoyado en la panza)
+    n.alabeo = hacia(a.alabeo, panza ? 0 : ef.inclinacion, 30 * dt);
+    n.hundido = hacia(a.hundido ?? 0, panza ? TREN.hundidoFt : ef.hundido, 4 * dt); // (0.14.127: con el tren roto, apoyado en la panza; 0.14.132: sin tren, también)
     // (el viento cruzado gira la nariz hacia el viento, más cuanto más rápido rueda, hasta unos 15 kt; en el agua también)
     const w0 = amb.viento ?? { desde: 0, kt: 0 }, cruzado = (w0.kt ?? 0) * Math.sin(rad((w0.desde ?? 0) - a.rumbo));
-    n.rumbo = norm360(a.rumbo + pideAlabeo * 14 * lim(a.kt / 20, 0, 1) * dt + VELETA * cruzado * lim(a.kt / 15, 0, 1) * dt + ef.tiron * lim(a.kt / 20, 0, 1) * dt);
+    // (0.14.132: de panza no hay rueda de nariz: solo el timón de dirección, que necesita velocidad)
+    n.rumbo = norm360(a.rumbo + pideAlabeo * (panza ? 5 * lim(a.kt / 45, 0, 1) : 14 * lim(a.kt / 20, 0, 1)) * dt + VELETA * cruzado * lim(a.kt / 15, 0, 1) * dt + ef.tiron * lim(a.kt / 20, 0, 1) * dt);
     const puede = a.kt >= VUELO.rotacionKt - 8 ? 12 : 0;
     n.cabeceo = lim(a.cabeceo + (pideCabeceo > 0.1 ? 8 : -6) * dt, 0, puede);
     // ---- velocidad en el suelo (el empuje, el aire y la rodadura) ----
@@ -257,7 +278,7 @@ function subpaso(a, m, dt, amb, asistente, limites = asistente) {
     // (la panza, la rueda doblada, la goma, el pasto) es una fricción con el peso que carga el suelo: con más velocidad el ala
     // sostiene más y el roce baja. Nada lo traba: a fondo, el empuje puede más y el avión acelera y puede despegar.
     const carga = lim(1 - (a.kt / VUELO.perdidaKt) ** 2 * cl * ef.sustentacion, 0, 1);
-    const roce = a.agua ? 0 : ((ef.frenoSuelo ?? 0) + (enPista(a.x, a.z, pistaDe(a.x, a.z)).dentro ? 0 : SUELO.pastoKtS)) * carga;
+    const roce = a.agua ? 0 : ((ef.frenoSuelo ?? 0) + (panza ? TREN.frenoPanzaKtS : 0) + (enPista(a.x, a.z, pistaDe(a.x, a.z)).dentro ? 0 : SUELO.pastoKtS)) * carga;
     const kt = Math.max(0, a.kt + (empujeDe(efectiva, a.kt, a.ft) - resistencia - roce) * dt);
     const sobreW = (kt / VUELO.perdidaKt) ** 2 * cl * ef.sustentacion;
     n.g = 1; n.perdida = false; n.aviso = false; n.efectoSuelo = 0; n.alfa = alfa; n.ejes = null;
@@ -331,7 +352,8 @@ function subpaso(a, m, dt, amb, asistente, limites = asistente) {
     const cl0 = sustentacion(alfa, flaps) * ef.sustentacion, cl = cl0 * (1 + EFECTO_SUELO.masSustentacion * ge);
     const nL = x * cl, nL0 = x * cl0; // sustentación / peso (el factor de carga); (la de más del efecto suelo no suma inducida)
     const cdPerdida = alfa > VUELO.alfaPerdida ? Math.min(0.12, (alfa - VUELO.alfaPerdida) * 0.012) : 0;
-    const resistencia = G_KTS * (x * (ARRASTRE.parasito + ARRASTRE.flaps * flaps + cdPerdida) + (ARRASTRE.inducido * nL0 * nL0 * (1 - ge)) / x);
+    // (0.14.132: el tren guardado frena menos: la parásita baja TREN.arrastre, de a poco mientras sube)
+    const resistencia = G_KTS * (x * (ARRASTRE.parasito - TREN.arrastre * (1 - n.trenPos) + ARRASTRE.flaps * flaps + cdPerdida) + (ARRASTRE.inducido * nL0 * nL0 * (1 - ge)) / x);
     let kt = Math.max(0, a.kt + (empujeDe(efectiva, a.kt, a.ft) - resistencia - G_KTS * v[1]) * dt);
     // La trayectoria: la sustentación la curva hacia l; la gravedad, hacia abajo (lo que no va a lo largo de v).
     const vMin = Math.max(V0, 8); // (casi sin velocidad la gravedad la da vuelta enseguida: no queda «colgado»)
@@ -374,7 +396,9 @@ function subpaso(a, m, dt, amb, asistente, limites = asistente) {
     const pista = pistaDe(n.x, n.z), p = enPista(n.x, n.z, pista);
     // 0.14.113: en el lago, el toque es un amarizaje (agua: true): no rebota y el agua frena muy rápido.
     const agua = enAgua(n.x, n.z);
-    n.toque = { kt: a.kt, vs: a.vs, alabeo: a.alabeo, cabeceo: a.cabeceo, costado: p.costado, largo: p.largo, dentro: p.dentro && !agua, rumbo: n.rumbo, pista: pista.id, lateralKt: n.deriva ?? 0, ...(agua ? { agua: true } : {}) };
+    // (0.14.132: sinTren: el tren no estaba abajo y trabado: se toca con la panza)
+    const sinTren = !trenAbajo(n);
+    n.toque = { kt: a.kt, vs: a.vs, alabeo: a.alabeo, cabeceo: a.cabeceo, costado: p.costado, largo: p.largo, dentro: p.dentro && !agua, rumbo: n.rumbo, pista: pista.id, lateralKt: n.deriva ?? 0, ...(agua ? { agua: true } : {}), ...(sinTren ? { sinTren: true } : {}) };
     n.ft = sueloFt; n.enSuelo = true; n.gamma = 0; n.vs = 0; n.alabeo = 0; n.cabeceo = Math.max(0, Math.min(n.cabeceo, 8)); n.p = 0; n.q = 0; n.agua = agua;
     // 0.14.131: en tierra (la pista, el pasto o el relieve), el golpe lo clasifica juego-danos.js: solo lo imposible de
     // sobrevivir es choque; si no, los daños (con sus consecuencias) y el avión sigue: se arrastra, rueda o vuelve a volar.
@@ -384,6 +408,8 @@ function subpaso(a, m, dt, amb, asistente, limites = asistente) {
     const rompio = imp && imp.danos.tren >= 2 && !(a.danos?.tren >= 2);
     if (imp ? imp.fatal : (a.vs < -1000 || Math.abs(a.alabeo) > 25 || a.cabeceo < -8)) { n.choque = true; n.kt = 0; }
     else if (rompio) n.kt = a.kt * 0.8;
+    // (0.14.132: de panza, el golpe también se lleva algo de velocidad y no rebota: no hay ruedas que devuelvan el golpe)
+    else if (sinTren && !agua) n.kt = a.kt * 0.85;
     // Un toque duro rebota: las ruedas devuelven parte del golpe (un salto chico). En el agua, no; con el tren roto, tampoco.
     else if (a.vs < -ATERRIZAJE.vsDuroFpm && !agua) { n.enSuelo = false; n.ft = sueloFt + 0.5; n.gamma = rad(Math.min(4, (-a.vs * 0.3) / (Math.max(a.kt, 30) * KT_FTS * 60) * 57.3)); n.vs = -a.vs * 0.3; n.toque.rebote = true; }
   }
@@ -399,6 +425,8 @@ function subpaso(a, m, dt, amb, asistente, limites = asistente) {
   } else n.agua = false;
   // Los flaps bajan y suben despacio (para el indicador: unos 4 s).
   n.flapsPos = hacia(a.flapsPos ?? flaps, flaps, dt / 4);
+  // 0.14.132: la bocina del tren: en el aire, el tren no abajo y trabado, con la potencia casi en ralentí o flaps de 20° o más.
+  n.avisoTren = !n.enSuelo && !trenAbajo(n) && (n.potencia < TREN.avisoPotencia || flaps >= TREN.avisoFlaps);
   return n;
 }
 
@@ -435,6 +463,8 @@ export function juzgarAterrizaje(toque, { choque = false } = {}) {
   const motivos = [];
   const vs = -Math.min(0, toque.vs);
   if (choque) return { nivel: 'choque', motivos: ['choque'], puntos: 0 };
+  // (0.14.132: de panza, con el tren arriba: un aterrizaje duro, sin puntos, aunque haya sido en la pista)
+  if (toque.sinTren && !toque.agua) return { nivel: 'duro', motivos: ['sin_tren'], puntos: 0 };
   if (!toque.dentro) return { nivel: 'fuera', motivos: ['fuera'], puntos: 0 };
   if (vs > ATERRIZAJE.vsDuroFpm) motivos.push('descenso');
   if (Math.abs(toque.alabeo) > ATERRIZAJE.alabeoMax) motivos.push('alas');
